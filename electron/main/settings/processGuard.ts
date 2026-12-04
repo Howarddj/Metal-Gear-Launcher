@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { tasklistNames } from "../platform/tasklist";
 
 const execFileAsync = promisify(execFile);
 
@@ -40,6 +41,11 @@ export async function requireGameClosed(installDir: string): Promise<void> {
   const { stdout } = await execFileAsync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command",
     "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object Name,ExecutablePath | ConvertTo-Json -Compress"],
   { windowsHide: true, timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
-  const result: unknown = JSON.parse(stdout.trim() || "null");
+  const text = String(stdout).trim();
+  // Wine's stub powershell.exe prints nothing. Fall back to tasklist, which gives image names
+  // without paths; assertNoGameProcesses then matches them against the game's executables.
+  const result: unknown = text
+    ? JSON.parse(text)
+    : (await tasklistNames()).map(Name => ({ Name, ExecutablePath: null }));
   assertNoGameProcesses(installDir, result, names);
 }

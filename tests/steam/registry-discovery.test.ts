@@ -21,3 +21,19 @@ it("shares concurrent registry discovery but discovers again after it finishes",
   expect(await findSteamRoot()).toBe("D:\\Moved Steam");
   expect(registry).toHaveBeenCalledTimes(2);
 });
+
+it("falls back to reg.exe when PowerShell prints nothing (Wine's stub powershell.exe)", async () => {
+  vi.stubEnv("HUB_STEAM_ROOT", "");
+  registry
+    .mockResolvedValueOnce({ stdout: "" })
+    .mockResolvedValueOnce({ stdout: "\r\nHKEY_CURRENT_USER\\Software\\Valve\\Steam\r\n    SteamPath    REG_SZ    c:/program files (x86)/steam\r\n\r\n" });
+  expect(await findSteamRoot()).toBe("c:\\program files (x86)\\steam");
+  expect(registry).toHaveBeenCalledTimes(2);
+  expect(String(registry.mock.calls[1]?.[0])).toMatch(/reg\.exe$/i);
+});
+
+it("parses reg query output for SteamPath", async () => {
+  const { parseRegSteamPath } = await import("../../electron/main/steam/library");
+  expect(parseRegSteamPath("    SteamPath    REG_SZ    D:/Games/Steam\r\n")).toBe("D:\\Games\\Steam");
+  expect(parseRegSteamPath("ERROR: The system was unable to find the specified registry key or value.")).toBeNull();
+});

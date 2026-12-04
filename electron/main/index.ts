@@ -1,10 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from "electron";
-import { exec, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 import { z } from "zod";
 import type { AssetRole } from "@shared/packs";
 import { loadPacks, PACK_ORDER } from "@shared/packs";
@@ -20,6 +19,7 @@ import { findSteamRoot, listLibraries } from "./steam/library";
 import { resolveInstall } from "./steam/resolve";
 import { extractGame, isStale, readManifest, readToolVersions } from "./extract/extractor";
 import { launchGame } from "./launch/launcher";
+import { tasklistNames } from "./platform/tasklist";
 import { minimizeForLaunch, restoreAfterLaunch } from "./launch/windowTransition";
 import { checkForUpdate } from "./update";
 import { settingsGameId, settingsReadRequest, saveSettingsRequest } from "@shared/settings";
@@ -39,7 +39,6 @@ import { getBooksCatalog, openBook, getBookPage, saveBookProgress } from "./book
 import { importBookPaths, removeImportedBook } from "./books/imported";
 import { prepareLibrary } from "./preparation";
 
-const execAsync = promisify(exec);
 
 // Preserve the Chromium profile and single-instance namespace across the product rename.
 const profileDirectory = process.env.HUB_DATA_DIR
@@ -149,14 +148,13 @@ async function buildState(): Promise<HubState> {
 }
 
 // Polls `tasklist` for a process matching `filter` (a `/FI` clause such as `PID eq 1234` or
-// `IMAGENAME eq mgs4.exe`) every 5s until it is gone, then resolves. `tasklist` prints
-// "INFO: No tasks are running..." on no match rather than failing, so absence of that line
-// means the process is still alive.
+// `IMAGENAME eq mgs4.exe`) every 5s until it is gone, then resolves. Matches are counted as
+// CSV rows rather than by looking for Windows' "INFO: No tasks are running..." line, which
+// Wine's tasklist never prints (it prints nothing on no match).
 async function waitForExit(filter: string): Promise<void> {
   for (;;) {
     try {
-      const { stdout } = await execAsync(`tasklist /FI "${filter}"`);
-      if (/no tasks are running/i.test(stdout)) return;
+      if ((await tasklistNames([filter])).length === 0) return;
     } catch {
       return; // tasklist itself failing means we can't confirm the process is alive
     }

@@ -32,6 +32,8 @@ nsis:
   allowToChangeInstallationDirectory: true
   createStartMenuShortcut: true
   shortcutName: Metal Gear Launcher
+  # Wine-aware app-running check (Wine's stub powershell.exe breaks the default one).
+  include: resources/installer.nsh
 publish:
   provider: github
   owner: Maxaubert

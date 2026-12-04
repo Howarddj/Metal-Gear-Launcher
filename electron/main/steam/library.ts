@@ -71,15 +71,41 @@ function registrySteamPath(): Promise<string | null> {
 }
 
 async function readRegistrySteamPath(): Promise<string | null> {
+  const fromPowerShell = await readSteamPathWithPowerShell();
+  if (fromPowerShell) return fromPowerShell;
+  // Wine ships a stub powershell.exe that does nothing, prints nothing and exits 0, so an
+  // empty answer is retried with reg.exe, which Wine does implement.
+  return readSteamPathWithReg();
+}
+
+async function readSteamPathWithPowerShell(): Promise<string | null> {
   try {
     const { stdout } = await promisify(execFile)(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
       "-NoProfile", "-NonInteractive", "-Command",
       "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-ItemPropertyValue -LiteralPath 'HKCU:\\Software\\Valve\\Steam' -Name SteamPath -ErrorAction Stop",
     ], { windowsHide: true, timeout: 5000 });
-    return stdout.trim().replace(/\//g, "\\") || null;
+    return String(stdout).trim().replace(/\//g, "\\") || null;
   } catch {
     return null;
   }
+}
+
+async function readSteamPathWithReg(): Promise<string | null> {
+  try {
+    const { stdout } = await promisify(execFile)(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"), [
+      "query", "HKCU\\Software\\Valve\\Steam", "/v", "SteamPath",
+    ], { windowsHide: true, timeout: 5000 });
+    return parseRegSteamPath(String(stdout));
+  } catch {
+    return null;
+  }
+}
+
+// The SteamPath value from `reg query HKCU\Software\Valve\Steam /v SteamPath` output, e.g.
+// "    SteamPath    REG_SZ    c:/program files (x86)/steam".
+export function parseRegSteamPath(stdout: string): string | null {
+  const match = /^\s*SteamPath\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/im.exec(stdout);
+  return match?.[1] ? match[1].replace(/\//g, "\\") : null;
 }
 
 export async function listLibraries(steamRoot: string): Promise<string[]> {
