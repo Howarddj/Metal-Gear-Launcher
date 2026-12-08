@@ -20,6 +20,7 @@ import { resolveInstall } from "./steam/resolve";
 import { extractGame, isStale, readManifest, readToolVersions } from "./extract/extractor";
 import { launchGame } from "./launch/launcher";
 import { tasklistNames } from "./platform/tasklist";
+import { shouldDisableGpu } from "./platform/wine";
 import { minimizeForLaunch, restoreAfterLaunch } from "./launch/windowTransition";
 import { checkForUpdate } from "./update";
 import { settingsGameId, settingsReadRequest, saveSettingsRequest } from "@shared/settings";
@@ -46,6 +47,11 @@ const profileDirectory = process.env.HUB_DATA_DIR
 mkdirSync(profileDirectory, { recursive: true });
 app.setPath("userData", profileDirectory);
 app.setAppUserModelId("com.maxaubert.mgsmasterhub");
+
+// Under Wine, Chromium's GPU compositing often never reaches the window: the app runs (the
+// cursor still changes over buttons) behind a blank white window. Software rendering avoids
+// it. Must run before the ready event. See platform/wine.ts for the overrides.
+if (shouldDisableGpu()) app.disableHardwareAcceleration();
 
 // `corsEnabled` is required for the CSS engine's CORS-fetch of `@font-face` sources (D1): without
 // it, Chromium blocks the font request entirely and every string silently falls back to the
