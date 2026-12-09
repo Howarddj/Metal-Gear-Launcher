@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-type Calls = { launches: { gameId: string; install?: boolean }[]; folders: number; quits: number };
+type Calls = { launches: { gameId: string; install?: boolean }[]; folders: number; quits: number; scans: number; exes: string[] };
 
 async function fixture(partial: boolean) {
   const root = await mkdtemp(join(tmpdir(), "hub-empty-layout-"));
@@ -29,12 +29,16 @@ async function fixture(partial: boolean) {
     } });
     const page = await app.firstWindow();
     await app.evaluate(({ ipcMain }) => {
-      const calls: Calls = { launches: [], folders: 0, quits: 0 };
+      const calls: Calls = { launches: [], folders: 0, quits: 0, scans: 0, exes: [] };
       Object.assign(globalThis, { emptyLayoutCalls: calls });
       ipcMain.removeHandler("hub:launch");
       ipcMain.handle("hub:launch", (_event, request) => { calls.launches.push(request); return { ok: true, value: undefined }; });
       ipcMain.removeHandler("hub:pickFolder");
       ipcMain.handle("hub:pickFolder", () => { calls.folders++; return { ok: false, error: "Cancelled fixture picker" }; });
+      ipcMain.removeHandler("hub:games:scan");
+      ipcMain.handle("hub:games:scan", () => { calls.scans++; return { ok: true, value: null }; });
+      ipcMain.removeHandler("hub:games:chooseExe");
+      ipcMain.handle("hub:games:chooseExe", (_event, gameId) => { calls.exes.push(gameId); return { ok: true, value: null }; });
       ipcMain.removeHandler("hub:quit");
       ipcMain.handle("hub:quit", () => { calls.quits++; return { ok: true, value: undefined }; });
     });
@@ -89,7 +93,7 @@ async function captureLayouts(app: ElectronApplication, page: Page, name: string
     expect(geometry.color).toMatch(/^rgb\(/);
     expect(geometry.overflowX).toBe(false);
     expect(geometry.cornersCovered).toBe(true);
-    expect(geometry.blocks.filter(block => block.tag === "BUTTON")).toHaveLength(3);
+    expect(geometry.blocks.filter(block => block.tag === "BUTTON")).toHaveLength(5);
     for (const block of geometry.blocks) {
       expect(block.left, block.label ?? "").toBeGreaterThanOrEqual(0);
       expect(block.right, block.label ?? "").toBeLessThanOrEqual(geometry.viewportWidth + 1);
@@ -117,15 +121,23 @@ test("a cache-free empty library has an opaque, readable landing page with worki
   try {
     const screen = page.getByTestId("not-installed-screen"), selection = page.getByTestId("game-selection");
     await expect(screen.getByRole("heading", { name: "No games installed", exact: true })).toBeVisible();
-    await expect(screen.getByRole("button")).toHaveText(["Game Selection", "Choose Steam folder", "Quit Launcher"]);
+    await expect(screen.getByRole("button")).toHaveText(["Game Selection", "Scan for Games", "Choose Game .exe", "Choose Steam folder", "Quit Launcher"]);
     await expect(screen.getByRole("button", { name: "Install on Steam" })).toHaveCount(0);
     await captureLayouts(app, page, "empty");
     await page.mouse.move(0, 0);
+    // The resize after captureLayouts can leave the pointer over a lower row; start from the top.
+    await screen.getByRole("button", { name: "Game Selection", exact: true }).focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await calls(app)).scans).toBe(1);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await calls(app)).exes).toEqual(["mg12"]);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await calls(app)).folders).toBe(1);
     await expect(screen).toBeVisible();
-    await page.keyboard.press("ArrowUp");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
     await expect(selection).toBeVisible();
     await expect(selection.locator(".tile.not-installed")).toHaveCount(6);
@@ -141,7 +153,7 @@ test("a cache-free empty library has an opaque, readable landing page with worki
     await expect(selection).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(screen).toBeVisible();
-    expect(await calls(app)).toEqual({ launches: [], folders: 1, quits: 0 });
+    expect(await calls(app)).toEqual({ launches: [], folders: 1, quits: 0, scans: 1, exes: ["mg12"] });
     // DOM focus can remain on row zero while hover selects row two. Wrapping Down
     // must update the selected row even when focus() targets the already-focused node.
     await screen.getByRole("button", { name: "Game Selection", exact: true }).focus();
@@ -172,17 +184,18 @@ test("a missing default game in a partial library shows its own actions and only
     await expect(screen.getByRole("heading", { name: missing.pack.shortTitle, exact: true })).toBeVisible();
     await expect(screen.getByText(missing.pack.title, { exact: true })).toBeVisible();
     await expect(screen.getByText("Not installed", { exact: true })).toBeVisible();
-    await expect(screen.getByRole("button")).toHaveText(["Game Selection", "Install on Steam", "Quit Launcher"]);
+    await expect(screen.getByRole("button")).toHaveText(["Game Selection", "Scan for Games", "Choose Game .exe", "Install on Steam", "Quit Launcher"]);
     await captureLayouts(app, page, "partial");
     await page.mouse.move(0, 0);
+    await screen.getByRole("button", { name: "Game Selection", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(selection).toBeVisible();
     await expect(page.getByTestId("tile-mgs3")).not.toHaveAttribute("aria-disabled", "true");
     await expect(selection.locator(".tile.not-installed")).toHaveCount(5);
     await page.keyboard.press("Escape");
     await expect(screen).toBeVisible();
-    expect(await calls(app)).toEqual({ launches: [], folders: 0, quits: 0 });
-    await pressPad(page, 13);
+    expect(await calls(app)).toEqual({ launches: [], folders: 0, quits: 0, scans: 0, exes: [] });
+    for (let i = 0; i < 3; i++) await pressPad(page, 13);
     await pressPad(page, 0);
     await expect.poll(async () => (await calls(app)).launches).toEqual([{ gameId: "mg12", install: true }]);
     await expect(screen).toBeVisible();
@@ -191,6 +204,6 @@ test("a missing default game in a partial library shows its own actions and only
     await page.getByTestId("tile-mgs3").click();
     await expect(page.getByTestId("game-screen")).toHaveAttribute("data-game", "mgs3");
     await expect(screen).toHaveCount(0);
-    expect(await calls(app)).toEqual({ launches: [{ gameId: "mg12", install: true }], folders: 0, quits: 0 });
+    expect(await calls(app)).toEqual({ launches: [{ gameId: "mg12", install: true }], folders: 0, quits: 0, scans: 0, exes: [] });
   } finally { await close(); }
 });

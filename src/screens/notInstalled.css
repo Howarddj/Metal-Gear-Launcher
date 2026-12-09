@@ -65,6 +65,16 @@
   line-height: 1.5;
   color: #484848;
 }
+.uninstalled-location,
+.uninstalled-notice {
+  margin: -16px 0 24px;
+  max-width: 60ch;
+  font-size: clamp(14px, 1vw, 22px);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.uninstalled-location { color: #6a6a6a; font-family: Consolas, "DejaVu Sans Mono", monospace; }
+.uninstalled-notice { color: #9b0011; font-weight: 600; }
 .uninstalled-actions { display: grid; gap: 12px; }
 .uninstalled-actions button {
   min-height: 52px;

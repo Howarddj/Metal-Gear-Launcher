@@ -1,15 +1,16 @@
 import type { GameId } from "@shared/ipc";
 import { loadPacks } from "@shared/packs";
 import { readConfig } from "../config";
-import { findSteamRoot, listLibraries } from "../steam/library";
-import { resolveInstall } from "../steam/resolve";
+import { findSteamRoot } from "../steam/library";
+import { gameLibraries, resolveGameInstall } from "../steam/installs";
 import { getGameSettings } from "./service";
 
 /** Settings need one live installation, not a full artwork/extraction state rebuild. */
 export async function getInstalledGameSettings(gameId: GameId, accountId?: string) {
-  const steamRoot = await findSteamRoot((await readConfig()).steamPath);
+  const config = await readConfig();
+  const steamRoot = await findSteamRoot(config.steamPath);
   const pack = loadPacks().find(pack => pack.id === gameId);
-  const install = steamRoot && pack ? await resolveInstall(pack, await listLibraries(steamRoot)) : null;
-  if (!install || !steamRoot) throw new Error("This game is not installed.");
-  return getGameSettings(gameId, install.installDir, accountId, steamRoot);
+  const install = pack ? await resolveGameInstall(pack, config, await gameLibraries(config, steamRoot)) : null;
+  if (!install || install.launchOnly) throw new Error("This game is not installed.");
+  return getGameSettings(gameId, install.installDir, accountId, steamRoot ?? undefined);
 }

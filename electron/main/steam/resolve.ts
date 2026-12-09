@@ -3,7 +3,10 @@ import { join } from "node:path";
 import type { Pack } from "@shared/packs";
 import { installFromManifest } from "./library";
 
-export type Install = { installDir: string; buildId: string };
+// `exe` is set when the user chose the game's executable (or a folder scan found it) instead
+// of Steam's manifest; `launchOnly` marks an exe outside a Master Collection install layout
+// (e.g. an older PC release): it can be started, but has none of the assets the hub extracts.
+export type Install = { installDir: string; buildId: string; exe?: string; launchOnly?: boolean };
 
 export async function resolveInstall(pack: Pack, libraries: string[]): Promise<Install | null> {
   for (const lib of libraries) {

@@ -12,6 +12,11 @@ export const configSchema = z.object({
   lastGame: z.string().min(1).optional(),
   lastLaunchedGame: settingsGameId.optional(),
   menuMusic: menuMusicSelections.optional(),
+  // Extra Steam library folders found by a game scan (folders that contain `steamapps`).
+  libraryDirs: z.array(z.string().min(1)).optional(),
+  // Executables chosen per game (or found by a scan): `{ [gameId]: exePath }`. Always used
+  // ahead of Steam's own install for that game.
+  gameExes: z.record(settingsGameId, z.string().min(1)).optional(),
 });
 export type Config = z.infer<typeof configSchema>;
 

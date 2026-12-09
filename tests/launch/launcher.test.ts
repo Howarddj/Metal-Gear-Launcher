@@ -37,4 +37,17 @@ describe("launchGame", () => {
     const r = await launchGame({ ...pack, launch: { ...pack.launch, steamOnly: true } }, install, { spawn: vi.fn() as any, openExternal, waitMs: 10 });
     expect(r.via).toBe("steam"); expect(openExternal).toHaveBeenCalled();
   });
+  it("starts a chosen launch-only exe from its own folder", async () => {
+    const spawn = vi.fn(() => fakeChild(null, 0));
+    const chosen = { installDir: "C:\\Tri\\Metal Gear Solid", buildId: "custom", exe: "C:\\Tri\\Metal Gear Solid\\mgsi.exe", launchOnly: true };
+    const mgs1 = loadPacks().find((p) => p.id === "mgs1")!;
+    expect((await launchGame(mgs1, chosen, { spawn: spawn as any, openExternal: vi.fn(), waitMs: 10 })).via).toBe("exe");
+    expect(spawn).toHaveBeenCalledWith(chosen.exe, [], expect.objectContaining({ cwd: expect.stringMatching(/Metal Gear Solid$/) }));
+  });
+  it("reports a launch-only exe that quits at once instead of opening Steam", async () => {
+    const openExternal = vi.fn();
+    const chosen = { installDir: "C:\\Tri", buildId: "custom", exe: "C:\\Tri\\mgsi.exe", launchOnly: true };
+    await expect(launchGame(pack, chosen, { spawn: (() => fakeChild(3, 5)) as any, openExternal, waitMs: 50 })).rejects.toThrow("closed straight away");
+    expect(openExternal).not.toHaveBeenCalled();
+  });
 });

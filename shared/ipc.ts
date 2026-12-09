@@ -31,6 +31,21 @@ export type GameState = {
   // True when `assets` is missing or extract/extract/extractor.isStale() says the cached
   // manifest no longer matches the installed build or bundled tool versions.
   stale: boolean;
+  // The executable chosen for this game (or found by a scan), when one is set.
+  exePath?: string;
+  // An installed copy outside a Master Collection layout (e.g. an older PC release): it can be
+  // launched, but has no extractable assets, so it gets the neutral screen instead of its own.
+  launchOnly?: boolean;
+};
+
+export type ScanProgress = { folders: number; current: string };
+export type ScanSummary = {
+  folders: number;
+  cancelled: boolean;
+  // Games the scan found an executable for, and the ones it newly assigned.
+  found: GameId[];
+  assigned: GameId[];
+  librariesAdded: number;
 };
 
 export type HubState = {
@@ -87,8 +102,17 @@ export interface HubApi {
   // Opens the release page for the update `getUpdate` reported, in the system browser.
   openUpdate(): Promise<Result<void>>;
   getConfig(): Promise<Result<Config>>;
-  setConfig(patch: Partial<Omit<Config, "menuMusic" | "lastLaunchedGame">>): Promise<Result<Config>>;
+  setConfig(patch: Partial<Omit<Config, "menuMusic" | "lastLaunchedGame" | "gameExes" | "libraryDirs">>): Promise<Result<Config>>;
   pickFolder(): Promise<Result<string>>;
+  // Opens a file dialog to choose a game's executable; the choice is saved and always used to
+  // launch that game. `clearGameExe` forgets it again.
+  chooseGameExe(gameId: GameId): Promise<Result<HubState | null>>;
+  clearGameExe(gameId: GameId): Promise<Result<HubState>>;
+  // Asks for a folder, then searches it and every sub folder for supported games and Steam
+  // libraries. Games not already installed get the executable that was found.
+  scanForGames(): Promise<Result<{ state: HubState; summary: ScanSummary } | null>>;
+  cancelScan(): Promise<Result<void>>;
+  onScanProgress(cb: (progress: ScanProgress) => void): () => void;
   // Task 14's `HUB_SHOOT` real-asset screenshot mode: the renderer calls this once packs and
   // asset state have loaded, so main knows it is safe to start driving the game-by-game
   // screenshot sequence (main is otherwise blind to renderer readiness).

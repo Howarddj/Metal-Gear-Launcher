@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import type { GameState, HubState, Progress, UpdateInfo } from "@shared/ipc";
+import type { GameState, HubState, Progress, ScanProgress, UpdateInfo } from "@shared/ipc";
 import { PACK_ORDER } from "@shared/packs";
 import { navigate, type Action, type NavState } from "../input/navigationReducer";
 import { useNavigation } from "../input/useNavigation";
@@ -66,6 +66,11 @@ export default function HubProvider() {
   const [trophiesOpen, setTrophiesOpen] = useState(false);
   const [bonusOpen, setBonusOpen] = useState(false);
   const [unavailable, setUnavailable] = useState<{ title: string; message: string } | null>(null);
+  const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
+  const [locationNotice, setLocationNotice] = useState("");
+  useEffect(() => window.hub.onScanProgress(setScanProgress), []);
+  const noticeGame = hubState?.games[nav.game]?.pack.id;
+  useEffect(() => { setLocationNotice(""); }, [noticeGame]);
   const showUnavailable = (title: string, message: string) => setUnavailable({ title, message });
   const closeUnavailable = () => { void playMenuSound("back"); setUnavailable(null); };
   const [bonusMusicSelected, setBonusMusicSelected] = useState(false);
@@ -194,7 +199,9 @@ export default function HubProvider() {
 
   const games = hubState?.games ?? [];
   const currentGame: GameState | undefined = games[nav.game];
-  const needsFirstRun = Boolean(hubState && !hubState.steamPath) || games.some((g) => g.installed && (!g.assets || g.stale));
+  // Without Steam the hub still opens: the not-installed screen offers choosing the Steam
+  // folder, scanning for games and choosing a game's .exe. Launch-only copies have no assets.
+  const needsFirstRun = games.some((g) => g.installed && !g.launchOnly && (!g.assets || g.stale));
   const ready = Boolean(hubState && preparedState === hubState && startedState === hubState);
   const bonusFocused = nav.screen === "selection" && nav.item === PACK_ORDER.length;
   const bonusActive = bonusOpen || bonusFocused;
@@ -230,7 +237,7 @@ export default function HubProvider() {
   // Keep a completed startup latched while later tracks buffer or fail. This conditional
   // state adjustment finishes before React commits the newly visible menu.
   if (hubState && preparedState === hubState && music.ready && startedState !== hubState) setStartedState(hubState);
-  const startupActions = libraryPreparation.error ? ["Retry preparation"] : ["Retry", ...(games.some(game => game.installed) ? ["Re-extract Artwork"] : []), ...(music.error ? ["Continue Without Music"] : [])];
+  const startupActions = libraryPreparation.error ? ["Retry preparation"] : ["Retry", ...(games.some(game => game.installed && !game.launchOnly) ? ["Re-extract Artwork"] : []), ...(music.error ? ["Continue Without Music"] : [])];
   const startupRowCount = startupActions.length;
 
   useEffect(() => {
@@ -241,7 +248,7 @@ export default function HubProvider() {
     if (!hubState || needsFirstRun || !configLoaded || !libraryPreparation.ready) return;
     let cancelled = false;
     const tasks: Array<[string, () => Promise<unknown>]> = [
-      ["Loading game settings", () => settingsCache.preload(hubState.games.filter(game => game.installed).map(game => game.pack.id))],
+      ["Loading game settings", () => settingsCache.preload(hubState.games.filter(game => game.installed && !game.launchOnly).map(game => game.pack.id))],
       ["Loading menu artwork and fonts", () => preloadPresentation(hubState.games)],
       ["Loading menu sounds", () => preloadMenuSounds(menuSoundSourceKey(hubState))],
       ["Preparing the Bonus Content playlist", preloadBonus],
@@ -328,7 +335,7 @@ export default function HubProvider() {
     else {
       setFirstRunItem(0);
       setProgress({});
-      setHubState(state => state && { ...state, games: state.games.map(game => game.installed ? { ...game, stale: true } : game) });
+      setHubState(state => state && { ...state, games: state.games.map(game => game.installed && !game.launchOnly ? { ...game, stale: true } : game) });
     }
   }
 
@@ -381,6 +388,55 @@ export default function HubProvider() {
     await window.hub.extract("all");
     setExtractingAll(false);
     await refreshState();
+  }
+
+  function applyLocationState(state: HubState): void {
+    for (const game of state.games) settingsCache.invalidate(game.pack.id);
+    setHubState(presentationState(state));
+  }
+
+  async function handleLaunchOnly(): Promise<void> {
+    if (!currentGame) return;
+    void playMenuSound("start");
+    const result = await window.hub.launch(currentGame.pack.id);
+    if (!result.ok) showUnavailable("Couldn't start the game", result.error);
+  }
+
+  async function handleChooseExe(): Promise<void> {
+    if (!currentGame) return;
+    void playMenuSound("select");
+    const game = currentGame.pack;
+    const result = await window.hub.chooseGameExe(game.id);
+    if (!result.ok) { showUnavailable("Couldn't use that file", result.error); return; }
+    if (!result.value) return;
+    applyLocationState(result.value);
+    setLocationNotice(`${game.shortTitle} will launch from the chosen .exe.`);
+  }
+
+  async function handleClearExe(): Promise<void> {
+    if (!currentGame) return;
+    void playMenuSound("back");
+    const result = await window.hub.clearGameExe(currentGame.pack.id);
+    if (!result.ok) { showUnavailable("Couldn't forget the .exe", result.error); return; }
+    applyLocationState(result.value);
+    setLocationNotice("Chosen .exe forgotten.");
+  }
+
+  async function handleScan(): Promise<void> {
+    void playMenuSound("select");
+    setLocationNotice("");
+    const result = await window.hub.scanForGames();
+    setScanProgress(null);
+    if (!result.ok) { showUnavailable("Scan failed", result.error); return; }
+    if (!result.value) return;
+    const { state, summary } = result.value;
+    applyLocationState(state);
+    const title = (id: string) => state.games.find(game => game.pack.id === id)?.pack.shortTitle ?? id;
+    const parts = [`${summary.cancelled ? "Scan cancelled after" : "Searched"} ${summary.folders} folders`];
+    parts.push(summary.found.length ? `found ${summary.found.map(title).join(", ")}` : "no games found");
+    if (summary.assigned.length) parts.push(`${summary.assigned.length} newly added`);
+    if (summary.librariesAdded) parts.push(`${summary.librariesAdded} Steam ${summary.librariesAdded === 1 ? "library" : "libraries"} added`);
+    setLocationNotice(`${parts.join(" — ")}.`);
   }
 
   async function handlePickFolder(): Promise<void> {
@@ -558,7 +614,7 @@ export default function HubProvider() {
                 else userDispatch({ type: "selectGame", index });
               }}
             />
-          ) : currentGame.installed ? (
+          ) : currentGame.installed && !currentGame.launchOnly ? (
             <GameScreen
               game={currentGame}
               menuItem={nav.item}
@@ -578,7 +634,14 @@ export default function HubProvider() {
               onGameSelection={() => userDispatch("menu")}
               onLocateSteam={() => void handlePickFolder()}
               onQuit={() => void handleQuitChoice(0)}
-              onInstall={() => { void playMenuSound("select"); void window.hub.launch(currentGame.pack.id, { install: true }); }} />
+              onInstall={() => { void playMenuSound("select"); void window.hub.launch(currentGame.pack.id, { install: true }); }}
+              onLaunch={() => void handleLaunchOnly()}
+              onChooseExe={() => void handleChooseExe()}
+              onClearExe={() => void handleClearExe()}
+              onScan={() => void handleScan()}
+              onCancelScan={() => { void playMenuSound("back"); void window.hub.cancelScan(); }}
+              scanning={scanProgress}
+              notice={locationNotice} />
           )}
         </div>
         {updateBanner}

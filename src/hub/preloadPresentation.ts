@@ -36,7 +36,8 @@ function fontReady(family: string, weight: string, url: string): Promise<void> {
 
 /** Decode every menu image and load the identical native Unity font files once. */
 export async function preloadPresentation(games: readonly GameState[]): Promise<void> {
-  const installed = games.filter(game => game.installed);
+  // Launch-only copies (older PC releases) have no extracted presentation to preload.
+  const installed = games.filter(game => game.installed && !game.launchOnly);
   const work: Promise<void>[] = [];
   const mgs1 = installed.find(game => game.pack.id === "mgs1");
   if (mgs1) work.push(bounded(preloadMgs1Typography(mgs1.assetUrls), "MGS1 lettering"));

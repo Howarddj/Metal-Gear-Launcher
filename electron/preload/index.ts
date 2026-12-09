@@ -48,6 +48,15 @@ const api: HubApi = {
   getConfig: () => ipcRenderer.invoke("hub:config:get"),
   setConfig: (patch) => ipcRenderer.invoke("hub:config:set", patch),
   pickFolder: () => ipcRenderer.invoke("hub:pickFolder"),
+  chooseGameExe: gameId => ipcRenderer.invoke("hub:games:chooseExe", gameId),
+  clearGameExe: gameId => ipcRenderer.invoke("hub:games:clearExe", gameId),
+  scanForGames: () => ipcRenderer.invoke("hub:games:scan"),
+  cancelScan: () => ipcRenderer.invoke("hub:games:cancelScan"),
+  onScanProgress: (cb) => {
+    const h = (_: unknown, progress: Parameters<typeof cb>[0]) => cb(progress);
+    ipcRenderer.on("hub:scan:progress", h);
+    return () => ipcRenderer.off("hub:scan:progress", h);
+  },
   ready: () => ipcRenderer.invoke("hub:ready"),
   onSelectionOpen: (cb) => {
     const h = () => cb();

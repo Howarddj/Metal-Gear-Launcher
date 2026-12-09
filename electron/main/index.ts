@@ -15,8 +15,9 @@ import { assetsDir, dataDir } from "./paths";
 import { configSchema, readConfig, writeConfig } from "./config";
 import { MUSIC_PROTOCOL } from "../../shared/menuMusic";
 import { ensureMenuMusicFolder, getMenuMusicLibrary, MUSIC_CONTENT_TYPES, resolveMenuMusicFile, validateMenuMusicSelection } from "./music/library";
-import { findSteamRoot, listLibraries } from "./steam/library";
-import { resolveInstall } from "./steam/resolve";
+import { findSteamRoot } from "./steam/library";
+import { installFromExe, scanForGames } from "./steam/locations";
+import { gameLibraries, resolveGameInstall } from "./steam/installs";
 import { extractGame, isStale, readManifest, readToolVersions } from "./extract/extractor";
 import { launchGame } from "./launch/launcher";
 import { tasklistNames } from "./platform/tasklist";
@@ -128,11 +129,11 @@ async function runShootSequence(win: BrowserWindow, outDir: string): Promise<voi
 async function buildState(): Promise<HubState> {
   const config = await readConfig();
   const steamRoot = await findSteamRoot(config.steamPath);
-  const libraries = steamRoot ? await listLibraries(steamRoot) : [];
+  const libraries = await gameLibraries(config, steamRoot);
   const tools = await readToolVersions();
   const games: GameState[] = [];
   for (const pack of loadPacks()) {
-    const install = steamRoot ? await resolveInstall(pack, libraries) : null;
+    const install = await resolveGameInstall(pack, config, libraries);
     const manifest = await readManifest(pack.id);
     const revision = manifest ? (await stat(join(assetsDir(pack.id), "manifest.json"))).mtimeMs : 0;
     const assetUrls: Partial<Record<AssetRole, string>> = {};
@@ -146,7 +147,9 @@ async function buildState(): Promise<HubState> {
       buildId: install?.buildId,
       assets: manifest ?? undefined,
       assetUrls,
-      stale: install !== null && isStale(manifest, install, tools, pack.assetRevision),
+      stale: install !== null && !install.launchOnly && isStale(manifest, install, tools, pack.assetRevision),
+      exePath: config.gameExes?.[pack.id],
+      launchOnly: install?.launchOnly || undefined,
     });
   }
   const startGame = startGameFor(process.argv, config);
@@ -338,6 +341,7 @@ if (!gotSingleInstanceLock) {
         const state = await buildState();
         const game = state.games.find((game) => game.pack.id === parsed.data.gameId);
         if (!game?.installed || !game.installDir) return err("This game is not installed.");
+        if (game.launchOnly) return err("Settings aren't available for this copy of the game.");
         return ok(await saveGameSettings(parsed.data, game.installDir, dataDir()));
       } catch (error) { return err(asError(error)); }
     });
@@ -356,7 +360,7 @@ if (!gotSingleInstanceLock) {
         const state = await buildState();
         for (const g of state.games) {
           if (target !== "all" && g.pack.id !== target) continue;
-          if (!g.installed || !g.installDir || !g.buildId) continue;
+          if (!g.installed || g.launchOnly || !g.installDir || !g.buildId) continue;
           await extractGame(g.pack, { installDir: g.installDir, buildId: g.buildId }, (p) =>
             mainWindow?.webContents.send("hub:extract:progress", p),
           );
@@ -387,7 +391,7 @@ if (!gotSingleInstanceLock) {
 
     ipcMain.handle("hub:config:set", async (_e, arg) => {
       try {
-        const patch = configSchema.omit({ menuMusic: true, lastLaunchedGame: true }).partial().strict().parse(arg);
+        const patch = configSchema.omit({ menuMusic: true, lastLaunchedGame: true, gameExes: true, libraryDirs: true }).partial().strict().parse(arg);
         return ok(await writeConfig(patch));
       } catch (e) {
         return err(asError(e));
@@ -429,6 +433,88 @@ if (!gotSingleInstanceLock) {
       }
     });
 
+    ipcMain.handle("hub:games:chooseExe", async (_e, arg) => {
+      try {
+        const gameId = z.enum(PACK_ORDER).parse(arg);
+        const pack = loadPacks().find(p => p.id === gameId)!;
+        if (!mainWindow) return err("no window");
+        const current = (await readConfig()).gameExes?.[gameId];
+        const picked = await dialog.showOpenDialog(mainWindow, {
+          title: `Choose the executable for ${pack.shortTitle}`,
+          defaultPath: current,
+          properties: ["openFile"],
+          filters: [{ name: "Programs", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }],
+        });
+        if (picked.canceled || !picked.filePaths[0]) return ok(null);
+        if (!(await installFromExe(pack, picked.filePaths[0]))) return err("That file can't be used.");
+        const config = await readConfig();
+        await writeConfig({ gameExes: { ...config.gameExes, [gameId]: picked.filePaths[0] } });
+        return ok(await buildState());
+      } catch (e) { return err(asError(e)); }
+    });
+
+    ipcMain.handle("hub:games:clearExe", async (_e, arg) => {
+      try {
+        const gameId = z.enum(PACK_ORDER).parse(arg);
+        const gameExes = { ...(await readConfig()).gameExes };
+        delete gameExes[gameId];
+        await writeConfig({ gameExes });
+        return ok(await buildState());
+      } catch (e) { return err(asError(e)); }
+    });
+
+    let scanCancelled = false;
+    let scanning = false;
+    ipcMain.handle("hub:games:cancelScan", async () => { scanCancelled = true; return ok(undefined); });
+    ipcMain.handle("hub:games:scan", async () => {
+      try {
+        if (!mainWindow) return err("no window");
+        if (scanning) return err("A scan is already running.");
+        const picked = await dialog.showOpenDialog(mainWindow, {
+          title: "Choose a folder to search for Metal Gear games", properties: ["openDirectory"],
+        });
+        if (picked.canceled || !picked.filePaths[0]) return ok(null);
+        scanning = true;
+        scanCancelled = false;
+        const packs = loadPacks();
+        let findings;
+        try {
+          findings = await scanForGames(picked.filePaths[0], packs, {
+            onProgress: progress => mainWindow?.webContents.send("hub:scan:progress", progress),
+            isCancelled: () => scanCancelled,
+          });
+        } finally { scanning = false; }
+
+        const config = await readConfig();
+        const steamRoot = await findSteamRoot(config.steamPath);
+        const known = new Set((await gameLibraries(config, steamRoot)).map(lib => lib.toLowerCase()));
+        const libraryDirs = [...(config.libraryDirs ?? [])];
+        for (const lib of findings.libraries) {
+          if (!known.has(lib.toLowerCase())) { known.add(lib.toLowerCase()); libraryDirs.push(lib); }
+        }
+        const librariesAdded = libraryDirs.length - (config.libraryDirs ?? []).length;
+        // Games already installed (by Steam, a new library or a chosen exe) keep their copy.
+        const withLibraries = { ...config, libraryDirs };
+        const libraries = await gameLibraries(withLibraries, steamRoot);
+        const gameExes = { ...config.gameExes };
+        const assigned: typeof PACK_ORDER[number][] = [];
+        for (const pack of packs) {
+          const candidates = findings.found[pack.id];
+          if (!candidates?.length || await resolveGameInstall(pack, withLibraries, libraries)) continue;
+          gameExes[pack.id] = candidates[0]!;
+          assigned.push(pack.id);
+        }
+        await writeConfig({ libraryDirs, gameExes });
+        return ok({
+          state: await buildState(),
+          summary: {
+            folders: findings.folders, cancelled: findings.cancelled, librariesAdded, assigned,
+            found: packs.filter(pack => findings.found[pack.id]?.length).map(pack => pack.id),
+          },
+        });
+      } catch (e) { return err(asError(e)); }
+    });
+
     ipcMain.handle("hub:launch", async (_e, arg) => {
       try {
         const { gameId, install: installOnly } = z
@@ -444,8 +530,7 @@ if (!gotSingleInstanceLock) {
 
         const config = await readConfig();
         const steamRoot = await findSteamRoot(config.steamPath);
-        const libraries = steamRoot ? await listLibraries(steamRoot) : [];
-        const install = steamRoot ? await resolveInstall(pack, libraries) : null;
+        const install = await resolveGameInstall(pack, config, await gameLibraries(config, steamRoot));
         if (!install) return err("not installed");
 
         const result = await launchGame(pack, install, { spawn, openExternal: shell.openExternal });
@@ -453,7 +538,7 @@ if (!gotSingleInstanceLock) {
         const wasFullScreen = mainWindow ? minimizeForLaunch(mainWindow) : false;
         const filter = result.via === "exe" && result.pid
           ? `PID eq ${result.pid}`
-          : `IMAGENAME eq ${basename(pack.launch.exe)}`;
+          : `IMAGENAME eq ${basename(install.exe ?? pack.launch.exe)}`;
         void waitForExit(filter).then(() => {
           if (mainWindow) restoreAfterLaunch(mainWindow, wasFullScreen);
         });
