@@ -36,5 +36,5 @@ nsis:
   include: resources/installer.nsh
 publish:
   provider: github
-  owner: Maxaubert
-  repo: metal-gear-launcher
+  owner: Howarddj
+  repo: Metal-Gear-Launcher

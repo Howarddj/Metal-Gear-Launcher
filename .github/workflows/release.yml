@@ -67,4 +67,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "v${{ steps.ver.outputs.version }}"
-          gh release create $tag "dist/MetalGearLauncher-Setup-x64-${{ steps.ver.outputs.version }}.exe" --generate-notes
+          $files = @("dist/MetalGearLauncher-Setup-x64-${{ steps.ver.outputs.version }}.exe")
+          # latest.yml carries the installer's SHA-512, which the in-app updater verifies.
+          if (Test-Path dist/latest.yml) { $files += "dist/latest.yml" }
+          else { Write-Error "dist/latest.yml is missing: the in-app updater needs it."; exit 1 }
+          gh release create $tag @files --generate-notes

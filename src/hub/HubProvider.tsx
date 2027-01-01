@@ -103,6 +103,27 @@ export default function HubProvider() {
   const [configLoaded, setConfigLoaded] = useState(false);
   const [soundsReadyKey, setSoundsReadyKey] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  // In-app update: idle -> downloading (percent) -> installing (launcher quits); on failure Y
+  // falls back to opening the release page.
+  const [updateStatus, setUpdateStatus] = useState<
+    { kind: "idle" } | { kind: "downloading"; percent: number } | { kind: "installing" } | { kind: "failed"; message: string }
+  >({ kind: "idle" });
+  const updateStatusRef = useRef(updateStatus);
+  updateStatusRef.current = updateStatus;
+  useEffect(() => window.hub.onUpdateProgress(({ received, total }) => {
+    setUpdateStatus({ kind: "downloading", percent: total ? Math.floor((received / total) * 100) : 0 });
+  }), []);
+  const canInstallUpdate = Boolean(updateInfo?.installer && updateInfo.checksums);
+  const actOnUpdate = async (): Promise<void> => {
+    const status = updateStatusRef.current;
+    if (status.kind === "downloading" || status.kind === "installing") return;
+    if (status.kind === "failed" || !canInstallUpdate) { void window.hub.openUpdate(); return; }
+    setUpdateStatus({ kind: "downloading", percent: 0 });
+    const result = await window.hub.installUpdate();
+    setUpdateStatus(result.ok ? { kind: "installing" } : { kind: "failed", message: result.error });
+  };
+  const actOnUpdateRef = useRef(actOnUpdate);
+  actOnUpdateRef.current = actOnUpdate;
 
   // The "Launching..." overlay (and the dimmed screen behind it) was otherwise only cleared by
   // its own LAUNCH_MESSAGE_MS timeout, so navigating away - picking a different game, opening
@@ -286,7 +307,7 @@ export default function HubProvider() {
   useEffect(() => {
     if (!updateInfo || settingsOpen || trophiesOpen || bonusOpen || startup.visible || unavailable) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === "KeyY") void window.hub.openUpdate();
+      if (e.code === "KeyY") void actOnUpdateRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
 
@@ -296,7 +317,7 @@ export default function HubProvider() {
       const pads = navigator.getGamepads();
       for (let i = 0; i < MAX_PADS; i++) {
         const down = Boolean(pads[i]?.buttons[3]?.pressed);
-        if (down && !wasDown[i]) void window.hub.openUpdate();
+        if (down && !wasDown[i]) void actOnUpdateRef.current();
         wasDown[i] = down;
       }
       frame = requestAnimationFrame(poll);
@@ -544,7 +565,10 @@ export default function HubProvider() {
         padding: "0.5rem 1rem", fontSize: "1rem", textAlign: "center",
       }}
     >
-      Update v{updateInfo.version} available, press Y to open
+      {updateStatus.kind === "downloading" ? `Downloading update v${updateInfo.version}… ${updateStatus.percent}%`
+        : updateStatus.kind === "installing" ? `Installing update v${updateInfo.version}, the launcher will restart`
+        : updateStatus.kind === "failed" ? `Update failed: ${updateStatus.message} Press Y to open the release page`
+        : `Update v${updateInfo.version} available, press Y to ${canInstallUpdate ? "install" : "open"}`}
     </div>
   );
 

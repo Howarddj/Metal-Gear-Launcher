@@ -12,7 +12,20 @@ describe("checkForUpdate", () => {
       version: "0.2.0",
       url: "https://example.com/releases/v0.2.0",
     });
-    expect(fetchImpl).toHaveBeenCalledWith("https://api.github.com/repos/Maxaubert/metal-gear-launcher/releases/latest", expect.any(Object));
+    expect(fetchImpl).toHaveBeenCalledWith("https://api.github.com/repos/Howarddj/Metal-Gear-Launcher/releases/latest", expect.any(Object));
+  });
+
+  it("reports the release's installer and latest.yml when present", async () => {
+    const asset = (name: string, size: number) => ({ name, size, browser_download_url: `https://github.com/Howarddj/Metal-Gear-Launcher/releases/download/v0.2.0/${name}` });
+    const fetchImpl = fakeFetch({
+      tag_name: "v0.2.0", html_url: "https://example.com/releases/v0.2.0",
+      assets: [asset("MetalGearLauncher-Setup-x64-0.2.0.exe", 123), asset("latest.yml", 45), asset("MetalGearLauncher-Setup-x64-0.1.0.exe", 9)],
+    });
+    expect(await checkForUpdate("0.1.0", fetchImpl)).toEqual({
+      version: "0.2.0", url: "https://example.com/releases/v0.2.0",
+      installer: { name: "MetalGearLauncher-Setup-x64-0.2.0.exe", size: 123, url: expect.stringContaining("/v0.2.0/MetalGearLauncher-Setup-x64-0.2.0.exe") },
+      checksums: { name: "latest.yml", size: 45, url: expect.stringContaining("/latest.yml") },
+    });
   });
 
   it("returns null when already on the latest version", async () => {

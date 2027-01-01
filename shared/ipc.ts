@@ -3,6 +3,7 @@ import type { Config } from "../electron/main/config";
 import type { AssetManifest, Progress } from "../electron/main/extract/extractor";
 import type { GameId } from "../electron/main/cli";
 import type { UpdateInfo } from "../electron/main/update";
+import type { UpdateProgress } from "../electron/main/updateInstall";
 import type { GameSettings, SaveSettingsRequest } from "./settings";
 import type { MenuMusicLibrary, MenuMusicRequest } from "./menuMusic";
 import type { MenuSoundData } from "./menuSounds";
@@ -14,7 +15,7 @@ import type { PreparationProgress, PreparationResult } from "./preparation";
 
 export const ASSET_PROTOCOL = "hub-asset";
 
-export type { AssetManifest, Config, GameId, Progress, UpdateInfo };
+export type { AssetManifest, Config, GameId, Progress, UpdateInfo, UpdateProgress };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -103,6 +104,10 @@ export interface HubApi {
   getUpdate(): Promise<Result<UpdateInfo | null>>;
   // Opens the release page for the update `getUpdate` reported, in the system browser.
   openUpdate(): Promise<Result<void>>;
+  // Downloads and verifies the update's installer, starts it silently and quits the launcher;
+  // the installer starts the new version when it's done.
+  installUpdate(): Promise<Result<void>>;
+  onUpdateProgress(cb: (progress: UpdateProgress) => void): () => void;
   getConfig(): Promise<Result<Config>>;
   setConfig(patch: Partial<Omit<Config, "menuMusic" | "lastLaunchedGame" | "gameExes" | "libraryDirs">>): Promise<Result<Config>>;
   pickFolder(): Promise<Result<string>>;

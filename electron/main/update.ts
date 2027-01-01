@@ -1,11 +1,16 @@
 import { z } from "zod";
 
-const RELEASES_URL = "https://api.github.com/repos/Maxaubert/metal-gear-launcher/releases/latest";
+// Updates come from this fork's releases (Wine support, game scanning, store artwork).
+export const RELEASES_URL = "https://api.github.com/repos/Howarddj/Metal-Gear-Launcher/releases/latest";
 const TIMEOUT_MS = 5000;
 
-const releaseSchema = z.object({ tag_name: z.string(), html_url: z.string() });
+const assetSchema = z.object({ name: z.string(), browser_download_url: z.string().url(), size: z.number().int().nonnegative() });
+const releaseSchema = z.object({ tag_name: z.string(), html_url: z.string(), assets: z.array(assetSchema).optional() });
 
-export type UpdateInfo = { version: string; url: string };
+// `installer` and `checksums` (electron-builder's latest.yml) are set when the release carries
+// them; without an installer the update can only be opened in the browser.
+export type UpdateAsset = { name: string; url: string; size: number };
+export type UpdateInfo = { version: string; url: string; installer?: UpdateAsset; checksums?: UpdateAsset };
 
 function parseVersion(value: string): { numbers: number[]; prerelease: boolean } | undefined {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(value);
@@ -42,9 +47,16 @@ export async function checkForUpdate(
       headers: { Accept: "application/vnd.github+json" },
     });
     if (!res.ok) return null;
-    const { tag_name, html_url } = releaseSchema.parse(await res.json());
+    const { tag_name, html_url, assets = [] } = releaseSchema.parse(await res.json());
     const version = tag_name.replace(/^v/, "");
-    return isNewerStableVersion(version, currentVersion) ? { version, url: html_url } : null;
+    if (!isNewerStableVersion(version, currentVersion)) return null;
+    const asset = (name: string): UpdateAsset | undefined => {
+      const found = assets.find(a => a.name === name);
+      return found && { name: found.name, url: found.browser_download_url, size: found.size };
+    };
+    const installer = asset(`MetalGearLauncher-Setup-x64-${version}.exe`);
+    const checksums = asset("latest.yml");
+    return { version, url: html_url, ...(installer && { installer }), ...(checksums && { checksums }) };
   } catch {
     return null;
   } finally {

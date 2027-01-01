@@ -25,6 +25,7 @@ import { tasklistNames } from "./platform/tasklist";
 import { shouldDisableGpu } from "./platform/wine";
 import { minimizeForLaunch, restoreAfterLaunch } from "./launch/windowTransition";
 import { checkForUpdate } from "./update";
+import { downloadUpdate, runInstaller } from "./updateInstall";
 import { settingsGameId, settingsReadRequest, saveSettingsRequest } from "@shared/settings";
 import { saveGameSettings } from "./settings/service";
 import { getInstalledGameSettings } from "./settings/installed";
@@ -573,6 +574,31 @@ if (!gotSingleInstanceLock) {
     ipcMain.handle("hub:getUpdate", async () => {
       try {
         return ok(await updateCheck);
+      } catch (e) {
+        return err(asError(e));
+      }
+    });
+
+    let installingUpdate = false;
+    ipcMain.handle("hub:installUpdate", async () => {
+      try {
+        const info = await updateCheck;
+        if (!info) return err("no update available");
+        if (installingUpdate) return err("The update is already being installed.");
+        installingUpdate = true;
+        try {
+          const installer = await downloadUpdate(info, join(dataDir(), "updates"), {
+            fetch: url => net.fetch(url),
+            onProgress: progress => mainWindow?.webContents.send("hub:update:progress", progress),
+          });
+          runInstaller(installer, (command, args, options) => spawn(command, args, options));
+        } catch (e) {
+          installingUpdate = false;
+          throw e;
+        }
+        // The installer waits for the launcher to close before replacing its files.
+        setTimeout(() => app.quit(), 500);
+        return ok(undefined);
       } catch (e) {
         return err(asError(e));
       }

@@ -45,6 +45,12 @@ const api: HubApi = {
   quit: () => ipcRenderer.invoke("hub:quit"),
   getUpdate: () => ipcRenderer.invoke("hub:getUpdate"),
   openUpdate: () => ipcRenderer.invoke("hub:openUpdate"),
+  installUpdate: () => ipcRenderer.invoke("hub:installUpdate"),
+  onUpdateProgress: (cb) => {
+    const h = (_: unknown, progress: Parameters<typeof cb>[0]) => cb(progress);
+    ipcRenderer.on("hub:update:progress", h);
+    return () => ipcRenderer.off("hub:update:progress", h);
+  },
   getConfig: () => ipcRenderer.invoke("hub:config:get"),
   setConfig: (patch) => ipcRenderer.invoke("hub:config:set", patch),
   pickFolder: () => ipcRenderer.invoke("hub:pickFolder"),
