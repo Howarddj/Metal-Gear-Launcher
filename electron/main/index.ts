@@ -18,6 +18,7 @@ import { ensureMenuMusicFolder, getMenuMusicLibrary, MUSIC_CONTENT_TYPES, resolv
 import { findSteamRoot } from "./steam/library";
 import { installFromExe, scanForGames } from "./steam/locations";
 import { gameLibraries, resolveGameInstall } from "./steam/installs";
+import { storeArtFor } from "./steam/storeArt";
 import { extractGame, isStale, readManifest, readToolVersions } from "./extract/extractor";
 import { launchGame } from "./launch/launcher";
 import { tasklistNames } from "./platform/tasklist";
@@ -151,6 +152,12 @@ async function buildState(): Promise<HubState> {
       exePath: config.gameExes?.[pack.id],
       launchOnly: install?.launchOnly || undefined,
     });
+  }
+  // Launch-only copies have nothing to extract; show their Steam store artwork instead.
+  const needArt = games.filter(game => game.launchOnly);
+  if (needArt.length) {
+    const art = await storeArtFor(needArt.map(game => game.pack.steam.appId), dataDir(), { fetch: url => net.fetch(url), now: Date.now });
+    for (const game of needArt) game.storeArt = art[game.pack.steam.appId];
   }
   const startGame = startGameFor(process.argv, config);
   return { steamPath: steamRoot, games, startGame };

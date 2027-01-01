@@ -90,7 +90,8 @@ export default function PersistentBackdrop({ scene, view, detail }: {
       data-testid={outgoing ? "outgoing-scene" : "scene-backdrop"} data-game={game?.pack.id ?? "bonus"} data-layout="v2" data-view={layerView}
       hidden={outgoing ? view !== "selection" : view === "settings" && detail} aria-hidden="true"
       style={displayed.kind === "bonus" ? bonusSceneVars(displayed.presentation) : { ...themeVars(displayed.game.pack.theme), ...layoutVars(displayed.game.pack.id) }}>
-      {displayed.kind === "bonus" ? <BonusScene presentation={displayed.presentation} /> : <ScreenBackdrop pack={displayed.game.pack} assetUrls={displayed.game.assetUrls} />}
+      {displayed.kind === "bonus" ? <BonusScene presentation={displayed.presentation} /> : <ScreenBackdrop pack={displayed.game.pack} assetUrls={displayed.game.assetUrls}
+        storeCover={displayed.game.launchOnly ? displayed.game.storeArt?.cover : undefined} />}
       {layerView === "settings" && game && <SettingsOverviewBackdrop game={game} />}
     </div>;
   })}</>;

@@ -36,6 +36,8 @@ export type GameState = {
   // An installed copy outside a Master Collection layout (e.g. an older PC release): it can be
   // launched, but has no extractable assets, so it gets the neutral screen instead of its own.
   launchOnly?: boolean;
+  // Box art and hero banner from the game's Steam store page, shown for launch-only copies.
+  storeArt?: { cover?: string; hero?: string };
 };
 
 export type ScanProgress = { folders: number; current: string };

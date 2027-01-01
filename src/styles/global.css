@@ -263,6 +263,13 @@ body {
   padding: 0 1vw;
 }
 
+.store-cover {
+  max-width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+  box-shadow: 0 2vh 5vh rgb(0 0 0 / 0.28);
+}
+
 .fallback-number {
   font: 700 14vh/1 "Rodin", sans-serif;
   color: var(--accent);

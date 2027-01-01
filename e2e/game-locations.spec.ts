@@ -33,7 +33,19 @@ test("scanning a folder finds older PC releases and launches them from their exe
     await expect(screen.getByRole("status")).toHaveText("Searched 8 folders — found MG1&2, MGS1, MGS2 — 3 newly added.", { timeout: 20000 });
     await expect(screen.getByText("Ready to launch", { exact: true })).toBeVisible();
     await expect(screen.getByText(join(games, "Metal Gear Solid", "mgsi.exe"), { exact: true })).toBeVisible();
+    // With network access, the Steam store box art replaces the neutral wordmark.
+    const mgs1Art = (await page.evaluate(() => window.hub.getState())).ok
+      ? await page.evaluate(async () => { const r = await window.hub.getState(); return r.ok ? r.value.games.find(g => g.pack.id === "mgs1")?.storeArt : undefined; })
+      : undefined;
+    if (mgs1Art?.cover) {
+      await expect(screen.locator("img.uninstalled-cover")).toHaveAttribute("src", mgs1Art.cover);
+      await expect.poll(() => screen.locator("img.uninstalled-cover").evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    }
     await page.screenshot({ path: join(__dirname, "out/game-locations-ready.png") });
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: join(__dirname, "out/game-locations-selection.png") });
+    await page.keyboard.press("Enter");
 
     const state = await page.evaluate(() => window.hub.getState());
     if (!state.ok) throw new Error(state.error);

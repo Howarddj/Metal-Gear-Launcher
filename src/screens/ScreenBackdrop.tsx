@@ -45,6 +45,8 @@ function hexDigits(seed: number, length: number): string {
 export type ScreenBackdropProps = {
   pack: Pack;
   assetUrls: GameState["assetUrls"];
+  // Steam store box art for a launch-only copy, which has no extracted key art to show.
+  storeCover?: string;
 };
 
 type HeaderMarkProps = { serialLines: string[]; indexLabel: string; src?: string; artwork?: HeaderArtworkSource };
@@ -91,7 +93,7 @@ function HeaderMark({ serialLines, indexLabel, src, artwork }: HeaderMarkProps) 
  * headers and descriptions (normally `GameScreen`'s job) so the whole two-year block stays one
  * data-driven unit instead of special-casing `pack.id` in two places.
  */
-export default function ScreenBackdrop({ pack, assetUrls }: ScreenBackdropProps) {
+export default function ScreenBackdrop({ pack, assetUrls, storeCover }: ScreenBackdropProps) {
   const hasChapters = Boolean(pack.chapters);
   const hasLogo = Boolean(assetUrls.logo) && !hasChapters;
   const hasMainVisual = Boolean(assetUrls.mainVisual);
@@ -156,6 +158,10 @@ export default function ScreenBackdrop({ pack, assetUrls }: ScreenBackdropProps)
                 alt={pack.title}
                 style={visualStyle}
               />
+            ) : storeCover ? (
+              <div className="main-visual-fallback">
+                <img className="store-cover" src={storeCover} alt={pack.title} />
+              </div>
             ) : (
               <div className="main-visual-fallback">
                 <span className="fallback-number">{pack.number}</span>

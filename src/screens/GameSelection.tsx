@@ -67,7 +67,8 @@ export default function GameSelection({ games, bonusPresentation = EMPTY_BONUS_P
             onPointerMove={(event) => { if (event.pointerType !== "touch") onFocusItem(index); }}
             onFocus={() => onFocusItem(index)}
           >
-            {g.assetUrls.mainVisual && <img className="tile-cover" src={g.assetUrls.mainVisual} alt="" />}
+            {(g.assetUrls.mainVisual ?? (g.launchOnly ? g.storeArt?.hero : undefined)) &&
+              <img className="tile-cover" src={g.assetUrls.mainVisual ?? g.storeArt?.hero} alt="" />}
             <span className="tile-scrim" aria-hidden="true" />
             <span className="tile-bar" aria-hidden="true" />
             <span className="tile-title">{g.pack.shortTitle}</span>

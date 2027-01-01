@@ -65,6 +65,15 @@
   line-height: 1.5;
   color: #484848;
 }
+.uninstalled-brand.has-cover { display: flex; justify-content: center; }
+.uninstalled-brand img.uninstalled-cover {
+  width: auto;
+  max-width: 100%;
+  max-height: min(70vh, 900px);
+  mask-image: none;
+  filter: none;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.28);
+}
 .uninstalled-location,
 .uninstalled-notice {
   margin: -16px 0 24px;

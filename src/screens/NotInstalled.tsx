@@ -43,6 +43,9 @@ export default function NotInstalled({ game, installedCount, actionRef, lastInpu
     { label: "Quit Launcher", activate: onQuit },
   ];
   const current = Math.min(selected, rows.length - 1);
+  // Launch-only copies show their Steam store box art; the neutral wordmark is the fallback.
+  const [coverFailed, setCoverFailed] = useState<string | null>(null);
+  const cover = ready && game.storeArt?.cover && coverFailed !== game.storeArt.cover ? game.storeArt.cover : undefined;
   function focus(index: number) {
     if (index === selection.current) return;
     selection.current = index;
@@ -64,15 +67,18 @@ export default function NotInstalled({ game, installedCount, actionRef, lastInpu
   return <main className="uninstalled-screen" data-testid="not-installed-screen" aria-labelledby="uninstalled-title">
     <header className="uninstalled-header">METAL GEAR LAUNCHER</header>
     <div className="uninstalled-layout">
-      <div className="uninstalled-brand">
-        <img src={neutralWordmark} width={2172} height={724} alt="Metal Gear Solid" draggable={false} />
+      <div className={`uninstalled-brand${cover ? " has-cover" : ""}`}>
+        {cover
+          ? <img className="uninstalled-cover" src={cover} alt={`${game.pack.title} cover art`} draggable={false}
+              onError={() => setCoverFailed(cover)} />
+          : <img src={neutralWordmark} width={2172} height={724} alt="Metal Gear Solid" draggable={false} />}
       </div>
       <section className="uninstalled-content">
         <h1 id="uninstalled-title">{empty ? "No games installed" : game.pack.shortTitle}</h1>
         {!empty && <p className="uninstalled-game-title">{game.pack.title}</p>}
         {!empty && <p className="uninstalled-status">{ready ? "Ready to launch" : "Not installed"}</p>}
         <p className="uninstalled-description">{ready
-          ? "This copy isn't the Master Collection release, so it launches from its own executable with this plain screen."
+          ? "This copy isn't the Master Collection release, so it launches from its own executable. Its artwork comes from the game's Steam store page."
           : empty
             ? "Install a supported Metal Gear game through Steam, choose your Steam folder, or scan a folder for games you already have. You can also choose a game's .exe yourself."
             : "This game wasn't found. Scan a folder for it, choose its .exe yourself, or install it through Steam."}</p>
