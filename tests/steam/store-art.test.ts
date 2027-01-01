@@ -29,7 +29,7 @@ describe("storeArtFor", () => {
   it("fetches once, caches for a week, and falls back to the cache offline", async () => {
     const dir = mkdtempSync(join(tmpdir(), "store-art-"));
     let now = 1_000;
-    const fetch = vi.fn((_url: string) => json(body));
+    const fetch = vi.fn<(url: string) => Promise<Response>>(() => json(body));
     const first = await storeArtFor([2492670], dir, { fetch, now: () => now });
     expect(first[2492670]?.hero).toContain("library_hero.jpg");
     expect(fetch).toHaveBeenCalledTimes(1);
